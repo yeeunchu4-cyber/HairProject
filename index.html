@@ -413,9 +413,37 @@
 <div id="aiPreviewModal" class="ai-preview-modal" style="display:none;">
   <div class="ai-preview-box">
     <button type="button" class="ai-preview-close" onclick="closeAiPreview()">✕</button>
-    <h3>AI 합성 미리보기</h3>
-    <p id="aiPreviewStatus">준비 중...</p>
-    <img id="aiPreviewImage" style="display:none;">
+
+    <!-- 외부 전송 동의 안내 (동의 전에는 이 화면만 보이고, 사진은 어디에도 전송되지 않음) -->
+    <div id="aiConsentView" style="display:none;">
+      <h3>AI 헤어스타일 가상 체험 안내</h3>
+      <div class="ai-consent-notice">
+        <span class="tag confidence-low">선택 동의 · AI 합성 기능에만 해당</span>
+        <p>
+          사용자가 업로드한 <strong>얼굴 사진은 선택한 헤어스타일을 가상으로 적용하기 위해
+          Google Gemini AI 서비스로 전송</strong>됩니다.
+        </p>
+        <p>
+          AI 서비스에서 이미지를 처리하여 합성 결과를 생성하며, 외부 AI 서비스의 데이터 처리 정책이 적용됩니다.
+        </p>
+        <p>
+          사진 전송에 동의하지 않으면 AI 헤어스타일 합성 기능을 이용할 수 없습니다.
+          동의하지 않아도 얼굴형·퍼스널 컬러 분석과 헤어스타일 추천은 그대로 이용할 수 있어요.
+        </p>
+      </div>
+      <div class="ai-consent-actions">
+        <button type="button" class="ai-consent-cancel" onclick="cancelAiConsent()">취소</button>
+        <button type="button" class="ai-consent-agree" onclick="agreeAiConsent()">동의하고 합성하기</button>
+      </div>
+    </div>
+
+    <!-- 합성 결과 (기존 미리보기 화면) -->
+    <div id="aiResultView">
+      <h3>AI 합성 미리보기</h3>
+      <p id="aiPreviewStatus">준비 중...</p>
+      <img id="aiPreviewImage" style="display:none;">
+      <button type="button" class="ai-consent-withdraw" onclick="withdrawAiConsent()">사진 전송 동의 철회</button>
+    </div>
   </div>
 </div>
 

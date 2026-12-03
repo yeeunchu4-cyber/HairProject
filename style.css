@@ -1297,6 +1297,77 @@ video,#preview{
   border-radius:12px;
 }
 
+/* 외부 전송 동의 안내 — 기존 AI 미리보기 모달 안에서 화면만 바꿔 보여준다 */
+.ai-consent-notice{
+  text-align:left;
+  background:#f9fafb;
+  border:1px solid #e5e7eb;
+  border-radius:12px;
+  padding:14px 16px;
+  margin-bottom:16px;
+}
+
+.ai-consent-notice .tag{
+  display:inline-block;
+  margin-bottom:10px;
+}
+
+.ai-preview-box .ai-consent-notice p{
+  font-size:14px;
+  margin-bottom:10px;
+}
+
+.ai-preview-box .ai-consent-notice p:last-child{
+  margin-bottom:0;
+}
+
+.ai-consent-actions{
+  display:flex;
+  gap:10px;
+}
+
+.ai-consent-actions button{
+  flex:1;
+}
+
+.ai-consent-cancel{
+  background:#f3f4f6;
+  color:#374151;
+}
+
+.ai-consent-agree{
+  background:#111827;
+  color:#fff;
+}
+
+.ai-consent-withdraw{
+  margin-top:14px;
+  padding:0;
+  background:none;
+  color:#6b7280;
+  font-size:13px;
+  text-decoration:underline;
+}
+
+@media (max-width:480px){
+  .ai-preview-box{
+    padding:22px 18px;
+    max-height:90vh;
+    overflow-y:auto;
+  }
+
+  .ai-consent-actions button{
+    font-size:14px;
+    padding-left:8px;
+    padding-right:8px;
+    white-space:nowrap;
+  }
+
+  .ai-consent-actions .ai-consent-agree{
+    flex:1.6;
+  }
+}
+
 .ai-preview-close{
   position:absolute;
   top:10px;

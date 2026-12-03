@@ -2071,6 +2071,103 @@ async function resizeImageForSynthesis(dataUrl, maxDim){
   };
 }
 
+/* ===== AI 합성 외부 전송 동의 =====
+
+   AI 합성은 이 서비스에서 유일하게 사용자 얼굴 사진이 외부(Google
+   Gemini)로 나가는 기능인데, 지금까지는 버튼을 누르는 즉시 아무 안내
+   없이 전송됐다. 그래서 전송 직전에 안내 → 동의/취소를 거치게 한다.
+
+   - 동의 기록은 Firebase uid별 localStorage 키에 저장한다. 같은
+     브라우저를 다른 계정이 써도 남의 동의가 재사용되지 않는다.
+   - 기록에는 동의 항목·시각·안내문 버전·동의 여부만 남기고, 얼굴
+     이미지나 이메일 같은 개인정보는 저장하지 않는다.
+   - 안내문 내용을 바꾸면 AI_CONSENT_VERSION을 올린다. 버전이 다른
+     기존 동의는 무효로 보고 다시 동의를 받는다. */
+const AI_CONSENT_VERSION = "2026-11-30-v1";
+const AI_CONSENT_ITEM = "gemini-face-photo-transfer";
+const AI_CONSENT_KEY_PREFIX = "hsf_aiConsent_";
+
+// 이번 세션에서의 사용자 동작 기준 상태: "none"(동의하지 않음) /
+// "agreed"(동의함) / "cancelled"(안내를 보고 취소함)
+let aiConsentState = "none";
+
+function getAiConsentKey(){
+  return auth.currentUser
+    ? AI_CONSENT_KEY_PREFIX + auth.currentUser.uid
+    : null;
+}
+
+function readAiConsentRecord(){
+  const key = getAiConsentKey();
+  if(!key) return null;
+  try{
+    return JSON.parse(localStorage.getItem(key) || "null");
+  }
+  catch(error){
+    return null;
+  }
+}
+
+// 현재 로그인한 계정이, 현재 버전 안내문에, 실제로 동의했는지
+function hasValidAiConsent(){
+  const record = readAiConsentRecord();
+  return !!(
+    record &&
+    record.agreed === true &&
+    record.item === AI_CONSENT_ITEM &&
+    record.version === AI_CONSENT_VERSION
+  );
+}
+
+function showAiConsentView(){
+  document.getElementById("aiConsentView").style.display = "block";
+  document.getElementById("aiResultView").style.display = "none";
+  document.getElementById("aiPreviewModal").style.display = "flex";
+}
+
+function agreeAiConsent(){
+  const key = getAiConsentKey();
+  if(!key){
+    // 안내를 보는 사이 로그아웃된 경우 — 전송하지 않고 닫는다.
+    closeAiPreview();
+    alert("AI 합성 미리보기는 로그인 후 이용할 수 있어요.");
+    return;
+  }
+  try{
+    localStorage.setItem(key, JSON.stringify({
+      item: AI_CONSENT_ITEM,
+      version: AI_CONSENT_VERSION,
+      agreed: true,
+      agreedAt: new Date().toISOString()
+    }));
+  }
+  catch(error){
+    // 저장이 막힌 환경(시크릿 모드 등)이어도 이번 동의는 유효하게
+    // 처리한다 — 다음 번에 다시 묻게 될 뿐이다.
+    console.warn("동의 기록을 저장하지 못했습니다.", error);
+  }
+  aiConsentState = "agreed";
+  runHairstyleSynthesis(true);
+}
+
+function cancelAiConsent(){
+  // 취소 시에는 어떤 네트워크 요청도 보내지 않고 모달만 닫는다.
+  // 분석 결과 화면은 건드리지 않으므로 그대로 남아 있다.
+  aiConsentState = "cancelled";
+  closeAiPreview();
+}
+
+function withdrawAiConsent(){
+  const key = getAiConsentKey();
+  if(key){
+    try{ localStorage.removeItem(key); }
+    catch(error){ console.warn("동의 기록을 지우지 못했습니다.", error); }
+  }
+  aiConsentState = "none";
+  closeAiPreview();
+  alert("사진 전송 동의를 철회했어요. 다음에 AI 합성을 이용하면 다시 안내해 드릴게요.");
+}
+
 async function synthesizeHairstylePreview(){
 
   if(!auth.currentUser){
@@ -2083,8 +2180,37 @@ async function synthesizeHairstylePreview(){
     return;
   }
 
+  // 현재 계정·현재 안내문 버전의 동의가 없으면 안내 화면만 띄우고
+  // 여기서 멈춘다. 전송은 agreeAiConsent()를 거쳐야만 일어난다.
+  if(!hasValidAiConsent()){
+    aiConsentState = "none";
+    showAiConsentView();
+    return;
+  }
+
+  aiConsentState = "agreed";
+  runHairstyleSynthesis(false);
+}
+
+// 실제로 사진을 Cloud Function(→ Gemini)으로 보내는 유일한 함수.
+// 동의 확인을 한 번 더 해서, 어떤 경로로 불려도 동의 없이는 전송되지
+// 않게 한다. justAgreed는 저장이 막힌 환경에서 방금 누른 동의를 인정하기 위함.
+async function runHairstyleSynthesis(justAgreed){
+
+  if(!auth.currentUser || !currentImage || lastRecommend.length === 0){
+    return;
+  }
+
+  if(!(hasValidAiConsent() || (justAgreed && aiConsentState === "agreed"))){
+    showAiConsentView();
+    return;
+  }
+
   const style =
   lastRecommend[0];
+
+  document.getElementById("aiConsentView").style.display = "none";
+  document.getElementById("aiResultView").style.display = "block";
 
   const modal =
   document.getElementById("aiPreviewModal");
@@ -2172,6 +2298,10 @@ async function synthesizeHairstylePreview(){
 }
 
 function closeAiPreview(){
+  // 동의 안내 화면에서 ✕로 닫는 것도 "취소"로 본다 (전송 없음).
+  if(document.getElementById("aiConsentView").style.display !== "none" && aiConsentState !== "agreed"){
+    aiConsentState = "cancelled";
+  }
   document.getElementById("aiPreviewModal").style.display = "none";
 }
 
