@@ -1,6 +1,6 @@
 # STATE.md — 프로젝트 현재 상태
 
-> 최종 갱신: 2026-11-30 (P0 외부 전송 동의 기능 구현·테스트 반영)
+> 최종 갱신: 2026-12-04 (공유하기 개인정보 개선 SH-1~5 클라이언트 구현)
 > 표기: ✅ 완료(동작 확인 근거 있음) · 🟡 구현됨(이번 세션 실행 미검증) · 🔧 개발 중 · ⬜ 미착수 · ❌ 문제
 
 ## 1. 현재 진행 단계
@@ -11,6 +11,7 @@
   피드백의 STEP 4~5(선택·비교) 요구사항 대비 부족한 부분을 보완하는 단계.
 - 2026-11-10: 프로젝트 분석 및 설계 문서화 (소스코드 변경 없음).
 - 2026-11-30: **P0 외부 전송 동의 기능 구현 완료** — 동의 전에는 사진이 Cloud Function/Gemini로 전송되지 않음을 브라우저 자동 테스트로 확인 (26/26 통과, 합성 응답은 가짜로 대체).
+- 2026-12-04: **공유하기 개인정보 개선 SH-1~5 (클라이언트) 구현** — 로컬 자동 테스트 35/35. 점검 중 프로젝트의 **Cloud Firestore API가 비활성**임을 확인 → 링크 공유는 실제 동작한 적 없음, 저장된 공유 사진 0건. 보안 규칙은 초안만 작성(미배포).
 
 ## 2. 기존 구현 완료 기능
 
@@ -27,7 +28,8 @@
 | 피해야 할 스타일 | 🟡 | `worstHairDB` | |
 | 측정선 시각화 | 🟡 | `drawMeasurementOverlay()` | |
 | 연예인 예시 | 🟡 | `celebrityByFaceShape` | |
-| 이미지 저장 / 공유 링크 / 결과 링크 | 🟡 | `saveResultAsImage()`, `shareResult()`, `saveResultLink()` | |
+| 이미지 저장 / 결과 링크 | 🟡 | `saveResultAsImage()`, `saveResultLink()` | |
+| 공유하기 (안내·동의, 로그인 전용 링크, 7일 만료, 본인 삭제, 받는 사람 화면 제한) | ✅ (로컬 자동 테스트, 가짜 DB) / 운영: **링크 공유 꺼짐**(`SHARE_LINK_ENABLED=false`) → 공유하기는 바로 기기 내 이미지 공유 | `shareResult()`, `createShareLink()`, `deleteMyShare()`, `restoreSavedResultFromUrl()`, `#shareModal` | 2026-12-04. 규칙 `firestore.rules` 미배포, TTL 미설정 |
 | **AI 합성 미리보기 (베스트 1개)** | 🟡 | `synthesizeHairstylePreview()` → `runHairstyleSynthesis()`, `functions/index.js` | Gemini 2.5 Flash Image. 실제 Gemini 호출은 이번 세션에서 미실행 |
 | **AI 합성 외부 전송 동의 (P0)** | ✅ (로컬 자동 테스트) | `hasValidAiConsent()`, `agreeAiConsent()`, `cancelAiConsent()`, `withdrawAiConsent()`, `#aiConsentView` | 2026-11-30. 배포 사이트 실기기 확인 전 |
 
@@ -59,7 +61,9 @@
 | 6 | `tone_image.py` 빈 파일 | 루트 | 정보 |
 | 7 | `functions/index.js` 주석의 "무료 할당량 하루 500장"은 공식 가격표와 불일치 — 2026-11-30 확인 시 `gemini-2.5-flash-image`는 **무료 등급 "Not available"(유료 전용)**. 실제 프로젝트 결제 등급은 확인 필요 | `functions/index.js` | 중간 |
 | 9 | `gemini-2.5-flash-image` 서비스 종료 예정 **2027-03-15**(공식 deprecations 페이지, "가장 이른 날짜"), 권장 대체 `gemini-3.1-flash-lite-image` — 대체 모델 검토 필요 (임의 변경 안 함) | `functions/index.js` | 중간 |
-| 10 | "공유하기"는 사진 썸네일을 Firestore(`sharedResults`)에 업로드함 — Gemini와 별개의 외부 저장 경로이며 별도 고지 없음 | `shareResult()` | 중간 (P0 범위 밖) |
+| 10 | ~~"공유하기"가 고지 없이 얼굴 썸네일(긴 변 480px JPEG, 6~34KB 측정)을 Firestore `sharedResults`에 저장. 보관기간·삭제 수단 없음, 로그인 불필요, 8초 타임아웃 후에도 업로드가 계속될 수 있음, 받는 사람이 공유자 사진을 재공유·AI 합성 가능. 보안 규칙·TTL은 콘솔 확인 필요 → [docs/SHARE_PRIVACY_REVIEW.md](docs/SHARE_PRIVACY_REVIEW.md) ~~ → **2026-12-04 클라이언트 개선 구현**. Firestore 비활성이라 실제 업로드는 일어나지 않았음(저장 0건) | `shareResult()`, `restoreSavedResultFromUrl()` | 해결(코드). 규칙·TTL 배포 대기 |
+| 12 | Cloud Firestore API 비활성 → **켜지 않기로 결정(2026-12-04)**, 링크 공유 버튼 숨김. 나중에 켜려면 SHARE_PRIVACY_REVIEW 10-5 순서 | Firebase 프로젝트 | 결정됨 |
+| 13 | 받는 사람 화면에서도 "이미지로 저장"·"결과 링크 저장"은 가능 — 공유자 사진이 받는 사람 기기에 7일 이후에도 남을 수 있음(스크린샷과 같은 한계, 서버 전송은 아님) | `saveResultAsImage()`, `saveResultLink()` | 낮음 |
 | 11 | 동의 기록은 브라우저 localStorage에만 있음 — 서버 측 동의 증빙 없음, 기기를 바꾸면 다시 동의 | `agreeAiConsent()` | 낮음 (설계상 한계) |
 | 8 | 과거 오버레이 리소스 `layeredcut_overlay.png`는 알파 채널 없는 RGB이며 워터마크("ARDOR")가 보임 — 재사용 부적합 | `images/` | 정보 |
 
@@ -94,14 +98,19 @@
 ## 9. 앞으로 진행할 작업 (우선순위)
 
 1. ~~외부 전송 동의/고지 UI~~ ✅ 2026-11-30
-2. 대안 스타일 카드에도 합성 버튼 → 스타일 선택 가능하게
-3. 원본/합성 비교 뷰 + 스타일별 결과 캐시 + 결과 저장
-4. 합성 결과 얼굴 보존 검증 (FaceMesh 재검출 + 랜드마크 비율 비교) → 평가 문서 수치 축적
-5. 입력 사진 품질 검사 (얼굴 크기·기울기·다수 얼굴)
-6. (선택) 추천 헤어 컬러 반영 — 프롬프트 전달 또는 로컬 세그멘테이션 염색 (승인 필요)
+2. 공유하기: ~~SH-1~5 클라이언트~~ ✅ 2026-12-04, 링크 공유는 끄기로 결정(`SHARE_LINK_ENABLED=false`). 다시 켤 때만 DB 생성·규칙 배포·TTL·TC-71/75 ([SHARE_PRIVACY_REVIEW.md](docs/SHARE_PRIVACY_REVIEW.md) 10-5)
+3. 대안 스타일 카드에도 합성 버튼 → 스타일 선택 가능하게
+4. 원본/합성 비교 뷰 + 스타일별 결과 캐시 + 결과 저장
+5. 합성 결과 얼굴 보존 검증 (FaceMesh 재검출 + 랜드마크 비율 비교) → 평가 문서 수치 축적
+6. 입력 사진 품질 검사 (얼굴 크기·기울기·다수 얼굴)
+7. (선택) 추천 헤어 컬러 반영 — 프롬프트 전달 또는 로컬 세그멘테이션 염색 (승인 필요)
 
 ## 10. 최근 변경 이력
 
+- 2026-12-04 링크 공유 끔 (`SHARE_LINK_ENABLED=false`, 공유하기 → 바로 이미지 공유)
+- 2026-12-04 공유하기 개인정보 개선 SH-1~5 클라이언트 구현 + firestore.rules 초안 (index.html, style.css, script.js, firestore.rules, firebase.json)
+- 2026-12-04 공유하기 개인정보 점검 문서화 (코드 변경 없음)
+- 2026-12-04 P0 동의 기능·문서 체계 커밋·푸시 (3edb1c0, d7e942b) → GitHub Pages 반영
 - 2026-11-30 P0 AI 합성 외부 전송 동의 기능 (index.html, style.css, script.js)
 - 2026-11-10 프로젝트 분석 및 문서 체계 구축 (CLAUDE/STATE/CHANGELOG/docs) — 코드 변경 없음
 - 2026-11-10 AI 합성: 참고 사진 모델 얼굴 혼입 수정, 큰 사진 용량 오류 수정, 참고 사진 전달

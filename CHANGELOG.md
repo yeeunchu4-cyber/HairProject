@@ -5,6 +5,47 @@
 
 ---
 
+## 2026-12-04 — Chore: 링크 공유 끄기
+
+- **변경 파일**: `script.js`, 문서(STATE, CLAUDE, TEST_PLAN, SHARE_PRIVACY_REVIEW)
+- **변경 내용**: `SHARE_LINK_ENABLED = false` 추가. 공유하기는 안내 모달 없이 바로 기기 내 이미지 공유, `createShareLink()`도 플래그로 차단. SH-1~5 코드는 그대로 보존(켜면 바로 사용).
+- **변경 이유**: Firestore를 켜지 않기로 결정 — 얼굴 사진을 서버에 보관하지 않음. 꺼진 상태에서 [링크 만들기]는 항상 실패하므로 숨김.
+- **테스트 결과**: 로컬 자동 테스트 6/6 (TC-76).
+
+## 2026-12-04 — Feat: 공유하기 개인정보 보호 개선 (SH-1~5 클라이언트)
+
+- **유형**: Feat (개인정보 보호)
+- **변경 파일**: `index.html`, `style.css`, `script.js`, `firestore.rules`(신규, 미배포), `firebase.json` /
+  문서: `docs/SHARE_PRIVACY_REVIEW.md`(10장), `docs/TEST_PLAN.md`(2-2), `STATE.md`, `CLAUDE.md`, `docs/HAIRSTYLE_VIRTUAL_TRYON.md`, `docs/FINAL_REPORT_NOTES.md`
+- **변경 내용**
+  - SH-1 공유 안내 모달 `#shareModal`: [동의하고 링크 만들기] / [서버에 올리지 않고 이미지로 공유] / [취소]. 공유할 때마다 확인, AI 합성 동의와 분리.
+  - SH-2 `add()` → `doc()`+`set()`. 타임아웃·권한 거부·업로드 중 닫기 시 같은 ID로 `delete()`.
+  - SH-3 받는 사람 화면(`isViewingSharedResult`): 안내 배너, 재공유 차단, AI 합성 버튼 숨김·함수 차단. 내 사진 업로드/촬영/다시 하기 시 해제.
+  - SH-4 `expiresAt`(7일) 저장, 복원 시 만료·만료일 없는 문서는 사진 미표시.
+  - SH-5 링크 공유 로그인 전용, `ownerUid`·`noticeVersion` 저장, 본인 삭제 버튼(공유 직후, 본인 링크 열람 시).
+  - `firestore.rules` 초안(get만·list 금지·create 검증·update 금지·소유자 delete) + `firebase.json` 등록. **배포하지 않음.**
+- **변경 이유**: 공유하기가 고지 없이 얼굴 썸네일을 서버에 저장하도록 되어 있었고 보관 기간·삭제 수단이 없었음 (사용자 결정: 7일, 로그인 전용).
+- **변경하지 않은 것**: 얼굴형·피부톤 분석, 추천 알고리즘, P0 동의 화면·기록, 로그인, `functions/index.js`, Firebase 콘솔 설정, 데이터.
+- **발견**: Google API 읽기 전용 조회 결과 프로젝트의 Cloud Firestore API가 **비활성**, 규칙 배포 이력 없음 → 기존 공유 문서 0건, 링크 공유는 실제 동작한 적 없음.
+- **테스트 결과**: Edge headless 자동 테스트 **35/35 통과** (Firestore 요청 전부 차단, 성공 경로는 가짜 DB 객체). P0 회귀 통과.
+  보안 규칙(TC-71)·실제 Firestore(TC-75)·실기기는 미실시. 상세: `docs/TEST_PLAN.md` 2-2.
+
+## 2026-12-04 — Docs: 공유하기 개인정보 점검
+
+- **유형**: Docs
+- **변경 파일**: `docs/SHARE_PRIVACY_REVIEW.md`(신규), `STATE.md`, `CLAUDE.md`, `docs/HAIRSTYLE_VIRTUAL_TRYON.md`, `docs/TEST_PLAN.md`, `CHANGELOG.md`
+- **변경 내용**: 공유하기 사진 전송 경로 추적(`shareResult` → Firestore `sharedResults`), 업로드 썸네일 크기 실측,
+  문제점 S1~S7, 분리된 공유 동의·만료·삭제·보안 규칙 개선안 SH-1~5, 테스트 계획 TC-60~72.
+- **변경 이유**: P0 작업 중 발견한 두 번째 외부 사진 전송 경로(고지 없음) 점검
+- **테스트 결과**: 소스코드 변경 없음. 썸네일 크기는 로컬 브라우저에서 기존 `buildThumbnailDataUrl()`로 측정(Firestore 요청 차단, 업로드 0건).
+
+## 2026-12-04 — Chore: P0 커밋·푸시
+
+- 3edb1c0 (코드: index.html, script.js, style.css), d7e942b (문서) → `origin/main` 푸시, GitHub Pages 배포 대상.
+- 배포 사이트에서의 동작 확인은 아직 하지 않음.
+
+---
+
 ## 2026-11-30 — Feat: AI 합성 외부 전송 동의 기능 (P0)
 
 - **유형**: Feat (개인정보 보호)

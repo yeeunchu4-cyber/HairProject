@@ -1368,6 +1368,68 @@ video,#preview{
   }
 }
 
+/* 공유하기 안내 모달 — AI 동의 모달 스타일을 재사용하고, 버튼이 3개라
+   좁은 폰에서도 글자가 잘리지 않도록 세로로 쌓는다 */
+.share-consent-actions{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.share-image-btn{
+  background:#eef2ff;
+  color:#3730a3;
+}
+
+.share-delete-btn{
+  background:#fff;
+  color:#b91c1c;
+  border:1px solid #fecaca;
+}
+
+.ai-preview-box .share-login-notice{
+  color:#b45309;
+  font-weight:600;
+}
+
+.share-link-input{
+  width:100%;
+  padding:10px 12px;
+  border:1px solid #d1d5db;
+  border-radius:10px;
+  font-size:13px;
+  margin-bottom:8px;
+}
+
+.ai-preview-box .share-expiry-text{
+  font-size:13px;
+  color:#6b7280;
+  margin-bottom:14px;
+}
+
+/* 공유받은 결과를 보는 중이라는 안내 (받는 사람 화면) */
+.shared-view-banner{
+  background:#fffbeb;
+  border:1px solid #fde68a;
+  border-radius:12px;
+  padding:12px 14px;
+  margin-bottom:16px;
+  text-align:left;
+}
+
+.shared-view-banner p{
+  font-size:14px;
+  color:#92400e;
+  line-height:1.5;
+  margin:0;
+}
+
+.shared-view-banner .share-delete-btn{
+  margin-top:10px;
+  font-size:13px;
+  padding:8px 12px;
+}
+
 .ai-preview-close{
   position:absolute;
   top:10px;

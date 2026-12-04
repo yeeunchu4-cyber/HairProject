@@ -218,6 +218,16 @@
 
       <div class="result-card">
 
+        <!-- 다른 사람이 공유한 링크로 들어왔을 때만 표시 -->
+        <div id="sharedViewBanner" class="shared-view-banner no-capture" style="display:none;">
+          <p>
+            다른 사람이 공유한 결과를 보고 있어요. 이 화면에서는 공유하기와 AI 합성을 쓸 수 없어요.
+            내 사진을 올리면 직접 분석할 수 있어요.
+          </p>
+          <button type="button" id="sharedViewDeleteBtn" class="share-delete-btn" style="display:none;"
+            onclick="deleteMyShare(viewingSharedId)">내가 만든 공유 링크 삭제</button>
+        </div>
+
         <div class="face-hero">
           <span class="face-hero-label">당신의 얼굴형은</span>
           <h2 id="faceShapeResult" class="face-hero-name">-</h2>
@@ -443,6 +453,55 @@
       <p id="aiPreviewStatus">준비 중...</p>
       <img id="aiPreviewImage" style="display:none;">
       <button type="button" class="ai-consent-withdraw" onclick="withdrawAiConsent()">사진 전송 동의 철회</button>
+    </div>
+  </div>
+</div>
+
+<!-- 공유하기 안내 모달 — AI 합성 동의와 별개. 공유할 때마다 새로 묻는다 -->
+<div id="shareModal" class="ai-preview-modal" style="display:none;">
+  <div class="ai-preview-box">
+    <button type="button" class="ai-preview-close" onclick="closeShareModal()">✕</button>
+
+    <!-- 공유 방식 선택 (여기서는 아직 아무것도 서버로 보내지 않음) -->
+    <div id="shareConsentView">
+      <h3>결과 공유 안내</h3>
+      <div class="ai-consent-notice">
+        <span class="tag confidence-low">공유 링크 만들기에만 해당</span>
+        <p>
+          링크로 공유하면 <strong>얼굴 사진(작게 줄인 사본)과 선택한 옵션이 서버(Google Firebase)에 저장</strong>되고,
+          <strong>링크를 받은 사람은 누구나</strong> 사진과 분석 결과를 볼 수 있어요.
+        </p>
+        <p>
+          공유 링크는 <strong>7일 후 만료</strong>되어 더 이상 열리지 않고, 저장된 사진도 자동으로 삭제돼요.
+          만료 전에도 직접 삭제할 수 있어요.
+        </p>
+        <p>
+          서버에 올리고 싶지 않다면 <strong>결과 이미지를 이 기기에서 만들어</strong> 직접 공유할 수 있어요.
+          (이 이미지에도 내 사진이 들어 있어요.)
+        </p>
+        <p id="shareLoginNotice" class="share-login-notice" style="display:none;">
+          링크 공유는 로그인 후 이용할 수 있어요. 로그인하지 않아도 이미지로 공유할 수 있어요.
+        </p>
+      </div>
+      <div class="share-consent-actions">
+        <button type="button" id="shareAgreeBtn" class="ai-consent-agree" onclick="agreeShareConsent()">동의하고 링크 만들기</button>
+        <button type="button" class="share-image-btn" onclick="shareWithoutUpload()">서버에 올리지 않고 이미지로 공유</button>
+        <button type="button" class="ai-consent-cancel" onclick="cancelShareConsent()">취소</button>
+      </div>
+    </div>
+
+    <!-- 링크 생성 중 / 완료 화면 -->
+    <div id="shareDoneView" style="display:none;">
+      <h3>공유 링크</h3>
+      <p id="shareStatus">링크를 만드는 중이에요...</p>
+      <div id="shareLinkArea" style="display:none;">
+        <input id="shareLinkInput" class="share-link-input" type="text" readonly onclick="this.select()">
+        <p id="shareExpiryText" class="share-expiry-text"></p>
+        <div class="share-consent-actions">
+          <button type="button" class="ai-consent-agree" onclick="sendShareLink()">링크 보내기 / 복사</button>
+          <button type="button" class="share-delete-btn" onclick="deleteMyShare(lastShareId)">이 공유 링크 삭제</button>
+        </div>
+      </div>
     </div>
   </div>
 </div>

@@ -791,6 +791,9 @@ async function capturePhoto(){
     video.srcObject = null;
   }
 
+  // 직접 촬영한 사진이므로 받는 사람 화면이었다면 해제
+  leaveSharedResultView();
+
   currentImage =
   canvas.toDataURL("image/png");
 
@@ -827,6 +830,8 @@ async function capturePhoto(){
 // 처음 상태(startCamera 직후)로 다시 띄운다.
 async function retakePhoto(){
 
+  leaveSharedResultView();
+
   currentImage = null;
   faceLandmarks = null;
 
@@ -845,6 +850,9 @@ async function uploadImage(event){
   event.target.files[0];
 
   if(!file) return;
+
+  // 공유받은 결과를 보다가 내 사진을 올리면 받는 사람 화면을 해제한다.
+  leaveSharedResultView();
 
   faceLandmarks = null;
   currentImage = null;
@@ -2180,6 +2188,13 @@ async function synthesizeHairstylePreview(){
     return;
   }
 
+  // 공유받은 사진은 공유한 사람의 얼굴이다. 받는 사람이 대신 동의해서
+  // Gemini로 보낼 수 없게 막는다 (버튼도 숨기지만 진입점에서 한 번 더 확인).
+  if(isViewingSharedResult){
+    alert("다른 사람이 공유한 사진으로는 AI 합성을 할 수 없어요. 내 사진을 올려 분석한 뒤 이용해주세요.");
+    return;
+  }
+
   // 현재 계정·현재 안내문 버전의 동의가 없으면 안내 화면만 띄우고
   // 여기서 멈춘다. 전송은 agreeAiConsent()를 거쳐야만 일어난다.
   if(!hasValidAiConsent()){
@@ -2197,7 +2212,7 @@ async function synthesizeHairstylePreview(){
 // 않게 한다. justAgreed는 저장이 막힌 환경에서 방금 누른 동의를 인정하기 위함.
 async function runHairstyleSynthesis(justAgreed){
 
-  if(!auth.currentUser || !currentImage || lastRecommend.length === 0){
+  if(!auth.currentUser || !currentImage || lastRecommend.length === 0 || isViewingSharedResult){
     return;
   }
 
@@ -2819,8 +2834,10 @@ async function runRecommendation(){
     // 데이터는 onclick 문자열에 직접 넣지 않고(따옴표 깨짐 방지),
     // synthesizeHairstylePreview()가 lastRecommend[0]을 그대로
     // 읽어가게 한다.
+    // 공유받은 결과(다른 사람 사진)에서는 AI 합성 버튼을 만들지 않는다 —
+    // 받는 사람의 동의로 공유자 얼굴이 Gemini로 전송되는 것을 막기 위함.
     const aiPreviewButtonHTML =
-    isBest
+    isBest && !isViewingSharedResult
       ? `<button type="button" class="ai-preview-btn" onclick="synthesizeHairstylePreview()">✨ AI로 이 스타일 미리 써보기</button>`
       : "";
 
@@ -3129,9 +3146,48 @@ async function saveResultAsImage(){
    만들어 공유한다. 저장용 "결과 링크 저장"(localStorage, 이
    기기에서만 재현)과 달리, 이 링크는 다른 사람이 다른 기기에서
    열어도 똑같은 분석 결과를 볼 수 있다.
-   Firestore 업로드가 실패하면(미설정, 오프라인 등) 예전 방식인
-   이미지 파일 공유/다운로드로 자동 대체한다.
+
+   [2026-12-04 개인정보 보호 개선 — docs/SHARE_PRIVACY_REVIEW.md]
+   예전에는 버튼을 누르는 즉시 아무 안내 없이 얼굴 사진이 서버에
+   올라갔고, 보관 기간·삭제 방법·올린 사람 정보가 없었다. 그래서
+   - 공유할 때마다 안내 모달(#shareModal)을 먼저 띄우고, [동의하고
+     링크 만들기]를 눌렀을 때만 업로드한다. AI 합성 동의(Gemini
+     전송)와는 별개라서 그 동의 기록을 보지도, 남기지도 않는다.
+     공유는 누를 때마다 새 공개 링크가 생기므로 매번 묻는다.
+   - 링크 공유는 로그인 사용자만 (ownerUid로 본인 삭제를 하기 위함).
+     비로그인은 서버에 올리지 않는 이미지 공유만 쓸 수 있다.
+   - 문서에 expiresAt(7일 후)을 넣는다. 화면에서 만료를 직접 확인하고,
+     실제 삭제는 Firestore TTL 정책이 맡는다(콘솔 설정 필요).
+   - 타임아웃/창 닫기로 포기한 업로드는 나중에 서버에 도착해도
+     바로 지우도록 delete를 함께 보낸다.
    ----------------------------------------------------- */
+
+// 링크 공유 사용 여부. 2026-12-04 기준 프로젝트의 Firestore가 꺼져 있고
+// 켜지 않기로 결정했다(얼굴 사진을 서버에 보관하지 않기 위해). 켜져 있지
+// 않은데 [링크 만들기]를 보여주면 누를 때마다 실패만 하므로, false인 동안은
+// 안내 모달 없이 바로 기기 내 이미지 공유로 진행한다.
+// Firestore 생성·firestore.rules 배포·TTL 설정을 마친 뒤에만 true로 바꾼다.
+const SHARE_LINK_ENABLED = false;
+
+const SHARE_COLLECTION = "sharedResults";
+const SHARE_TTL_DAYS = 7;
+const SHARE_NOTICE_VERSION = "2026-12-04-v1";
+const SHARE_WRITE_TIMEOUT_MS = 8000;
+
+let shareConsentState = "none"; // none / agreed / cancelled (이번 공유 1회에 대한 상태)
+let shareRequestSeq = 0;        // 창을 닫으면 증가 → 진행 중이던 업로드는 "포기"로 판단
+let lastShareId = null;
+let lastShareUrl = null;
+
+// 받는 사람 화면 상태 — 공유받은 사진으로 다시 공유하거나 AI 합성(Gemini
+// 전송)을 하지 못하게 막는 데 쓴다. 내 사진을 새로 올리면 해제된다.
+let isViewingSharedResult = false;
+let viewingSharedId = null;
+let viewingSharedOwnerUid = null;
+
+function getShareShapeName(){
+  return document.getElementById("faceShapeResult").innerText || "";
+}
 
 async function shareResult(){
 
@@ -3140,51 +3196,214 @@ async function shareResult(){
     return;
   }
 
-  const shapeName =
-  document.getElementById("faceShapeResult").innerText || "";
+  if(isViewingSharedResult){
+    alert("다른 사람이 공유한 결과는 다시 공유할 수 없어요. 내 사진을 올려 분석하면 공유할 수 있어요.");
+    return;
+  }
 
-  let shareUrl;
+  // 링크 공유를 끈 상태에서는 서버로 보내는 선택지가 없으므로 안내 없이
+  // 바로 기존 이미지 공유로 간다 (클릭 직후라 navigator.share도 허용됨).
+  if(!SHARE_LINK_ENABLED){
+    await shareResultAsImageFallback(getShareShapeName());
+    return;
+  }
+
+  // 여기서는 안내만 띄운다. 업로드는 agreeShareConsent()에서만 일어난다.
+  showShareConsentView();
+}
+
+function showShareConsentView(){
+
+  shareConsentState = "none";
+
+  const loggedIn = !!auth.currentUser;
+
+  const loginNotice = document.getElementById("shareLoginNotice");
+  loginNotice.textContent =
+  "링크 공유는 로그인 후 이용할 수 있어요. 로그인하지 않아도 이미지로 공유할 수 있어요.";
+  loginNotice.style.display =
+  loggedIn ? "none" : "block";
+
+  const agreeBtn = document.getElementById("shareAgreeBtn");
+  agreeBtn.disabled = !loggedIn;
+  agreeBtn.style.opacity = loggedIn ? "" : "0.45";
+
+  document.getElementById("shareConsentView").style.display = "block";
+  document.getElementById("shareDoneView").style.display = "none";
+  document.getElementById("shareModal").style.display = "flex";
+}
+
+function cancelShareConsent(){
+  // 취소 시에는 어떤 네트워크 요청도 보내지 않는다. 분석 결과는 그대로.
+  shareConsentState = "cancelled";
+  closeShareModal();
+}
+
+function closeShareModal(){
+
+  if(document.getElementById("shareConsentView").style.display !== "none" && shareConsentState !== "agreed"){
+    shareConsentState = "cancelled";
+  }
+
+  // 링크를 만드는 중에 닫으면 그 업로드는 포기한 것으로 보고,
+  // createShareLink()가 완료 시점에 문서를 지운다.
+  shareRequestSeq++;
+
+  document.getElementById("shareModal").style.display = "none";
+}
+
+async function shareWithoutUpload(){
+  // 서버로 보내지 않는 기존 방식(기기에서 결과 이미지 생성 → 공유/다운로드)
+  shareConsentState = "cancelled";
+  closeShareModal();
+  await shareResultAsImageFallback(getShareShapeName());
+}
+
+function agreeShareConsent(){
+
+  if(!auth.currentUser){
+    // 버튼이 비활성이라 보통 올 수 없지만, 안내를 보는 사이 로그아웃된 경우 대비
+    alert("링크 공유는 로그인 후 이용할 수 있어요.");
+    showShareConsentView();
+    return;
+  }
+
+  if(!currentImage || !faceLandmarks || isViewingSharedResult){
+    closeShareModal();
+    return;
+  }
+
+  shareConsentState = "agreed";
+  createShareLink();
+}
+
+function isShareExpired(data){
+  // expiresAt이 없는 문서(개선 전 방식으로 만들어진 문서)는 보관 기간을
+  // 알 수 없으므로 만료된 것으로 취급해 사진을 보여주지 않는다.
+  if(!data || !data.expiresAt || typeof data.expiresAt.toMillis !== "function"){
+    return true;
+  }
+  return data.expiresAt.toMillis() <= Date.now();
+}
+
+function formatShareExpiry(ms){
+  const d = new Date(ms);
+  const pad = (n)=> String(n).padStart(2, "0");
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// 사진을 서버(Firestore)에 올리는 유일한 함수. 동의·로그인을 한 번 더 확인한다.
+async function createShareLink(){
+
+  if(!SHARE_LINK_ENABLED || shareConsentState !== "agreed" || !auth.currentUser || !currentImage || isViewingSharedResult){
+    return;
+  }
+
+  const mySeq = ++shareRequestSeq;
+
+  const statusText = document.getElementById("shareStatus");
+  const linkArea = document.getElementById("shareLinkArea");
+
+  document.getElementById("shareConsentView").style.display = "none";
+  document.getElementById("shareDoneView").style.display = "block";
+  linkArea.style.display = "none";
+  statusText.textContent = "링크를 만드는 중이에요...";
+
+  let docRef = null;
+  let expiresAtMs = 0;
 
   try{
 
     const thumbImage = await buildThumbnailDataUrl(currentImage);
 
-    // Firestore가 프로젝트에서 아직 켜져 있지 않거나 네트워크가
-    // 불안정하면 요청이 응답 없이 계속 재시도만 하며 멈춰있을 수
-    // 있다 — 무한정 기다리지 않도록 타임아웃을 걸고, 넘기면
-    // 즉시 이미지 공유 방식으로 대체한다.
-    const addPromise = db.collection("sharedResults").add({
+    // add() 대신 ID를 먼저 만들고 set() 한다. 그래야 타임아웃으로
+    // 포기했는데 나중에 서버에 도착한 문서를 같은 ID로 지울 수 있다.
+    // (예전 add()는 타임아웃 후에도 SDK가 계속 재시도해서, 사용자는
+    //  링크도 모르는 사진이 서버에 남을 수 있었다.)
+    docRef = db.collection(SHARE_COLLECTION).doc();
+
+    expiresAtMs = Date.now() + SHARE_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+    const setPromise = docRef.set({
       image: thumbImage,
       gender: gender,
       hairLength: document.getElementById("hairLengthSelect").value,
       style: document.getElementById("styleSelect").value,
-      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      expiresAt: firebase.firestore.Timestamp.fromMillis(expiresAtMs),
+      ownerUid: auth.currentUser.uid,
+      noticeVersion: SHARE_NOTICE_VERSION
     });
 
+    // Firestore가 꺼져 있거나 네트워크가 불안정하면 응답 없이 재시도만
+    // 계속할 수 있어서 무한정 기다리지 않도록 타임아웃을 건다.
     const timeoutPromise = new Promise((_, reject)=>{
-      setTimeout(()=> reject(new Error("firestore-timeout")), 8000);
+      setTimeout(()=> reject(new Error("firestore-timeout")), SHARE_WRITE_TIMEOUT_MS);
     });
 
-    const docRef = await Promise.race([addPromise, timeoutPromise]);
-
-    shareUrl =
-    `${location.origin}${location.pathname}?shared=${docRef.id}#analyze`;
+    await Promise.race([setPromise, timeoutPromise]);
 
   }
   catch(error){
 
-    console.error("공유 링크 업로드 실패, 이미지 공유로 대체:", error);
-    await shareResultAsImageFallback(shapeName);
+    console.error("공유 링크 업로드 실패:", error);
+    discardShareDoc(docRef);
+
+    if(mySeq !== shareRequestSeq) return; // 이미 창을 닫음
+
+    statusText.textContent =
+    "공유 링크를 만들지 못했어요. 서버에 올리지 않고 이미지로 공유할 수 있어요.";
+
+    // 자동으로 이미지 공유를 띄우지 않고 버튼을 다시 보여준다 — 8초를
+    // 기다린 뒤에는 브라우저가 navigator.share()를 막을 수 있어서다.
+    showShareConsentView();
+    document.getElementById("shareLoginNotice").style.display = "block";
+    document.getElementById("shareLoginNotice").textContent =
+    "공유 링크를 만들지 못했어요. 아래 [서버에 올리지 않고 이미지로 공유]를 이용해 주세요.";
     return;
 
   }
 
+  if(mySeq !== shareRequestSeq){
+    // 업로드 중에 사용자가 창을 닫았다 → 링크를 전달받지 못했으니 지운다.
+    discardShareDoc(docRef);
+    return;
+  }
+
+  lastShareId = docRef.id;
+  lastShareUrl =
+  `${location.origin}${location.pathname}?shared=${docRef.id}#analyze`;
+
+  statusText.textContent =
+  "공유 링크를 만들었어요. 이 링크를 받은 사람은 누구나 결과를 볼 수 있어요.";
+
+  document.getElementById("shareLinkInput").value = lastShareUrl;
+  document.getElementById("shareExpiryText").textContent =
+  `${formatShareExpiry(expiresAtMs)}까지 열 수 있어요. 그 뒤에는 자동으로 삭제돼요.`;
+
+  linkArea.style.display = "block";
+}
+
+// 포기한 업로드 정리. Firestore SDK는 같은 문서에 대한 쓰기를 순서대로
+// 보내므로, set이 늦게 도착해도 그 뒤에 delete가 적용된다.
+function discardShareDoc(docRef){
+  if(!docRef) return;
+  docRef.delete().catch((error)=>{
+    console.warn("포기한 공유 문서를 지우지 못했습니다.", error);
+  });
+}
+
+async function sendShareLink(){
+
+  if(!lastShareUrl) return;
+
   const shareData = {
     title:"Hair Style Finder 분석 결과",
-    text:`내 얼굴형은 ${shapeName}! 어울리는 헤어스타일을 확인해보세요.`,
-    url: shareUrl
+    text:`내 얼굴형은 ${getShareShapeName()}! 어울리는 헤어스타일을 확인해보세요.`,
+    url: lastShareUrl
   };
 
+  // 버튼을 누른 직후에 호출하므로 navigator.share가 사용자 동작으로 인정된다.
   if(navigator.share){
 
     try{
@@ -3202,17 +3421,99 @@ async function shareResult(){
 
   if(navigator.clipboard && navigator.clipboard.writeText){
 
-    navigator.clipboard.writeText(shareUrl)
-      .then(()=> alert(`공유 링크가 복사되었습니다!\n\n${shareUrl}`))
-      .catch(()=> alert(`공유 링크: ${shareUrl}`));
+    navigator.clipboard.writeText(lastShareUrl)
+      .then(()=> alert("공유 링크가 복사되었습니다!"))
+      .catch(()=> alert(`공유 링크: ${lastShareUrl}`));
 
   }
   else{
 
-    alert(`공유 링크: ${shareUrl}`);
+    alert(`공유 링크: ${lastShareUrl}`);
 
   }
 }
+
+async function deleteMyShare(shareId){
+
+  if(!shareId) return;
+
+  if(!auth.currentUser){
+    alert("공유 링크 삭제는 링크를 만든 계정으로 로그인한 뒤 할 수 있어요.");
+    return;
+  }
+
+  if(!confirm("이 공유 링크를 삭제할까요?\n삭제하면 링크를 받은 사람도 더 이상 사진과 결과를 볼 수 없어요.")){
+    return;
+  }
+
+  try{
+
+    const timeoutPromise = new Promise((_, reject)=>{
+      setTimeout(()=> reject(new Error("firestore-timeout")), SHARE_WRITE_TIMEOUT_MS);
+    });
+
+    await Promise.race([
+      db.collection(SHARE_COLLECTION).doc(shareId).delete(),
+      timeoutPromise
+    ]);
+
+  }
+  catch(error){
+    console.error("공유 링크 삭제 실패:", error);
+    alert("공유 링크를 삭제하지 못했어요. 잠시 후 다시 시도해주세요.");
+    return;
+  }
+
+  if(shareId === lastShareId){
+    lastShareId = null;
+    lastShareUrl = null;
+    document.getElementById("shareLinkArea").style.display = "none";
+    document.getElementById("shareStatus").textContent = "공유 링크를 삭제했어요.";
+  }
+
+  if(shareId === viewingSharedId){
+    document.getElementById("sharedViewDeleteBtn").style.display = "none";
+  }
+
+  alert("공유 링크를 삭제했어요.");
+}
+
+/* 받는 사람 화면 진입/해제 */
+function enterSharedResultView(shareId, ownerUid){
+  isViewingSharedResult = true;
+  viewingSharedId = shareId;
+  viewingSharedOwnerUid = ownerUid || null;
+  document.getElementById("sharedViewBanner").style.display = "block";
+  refreshSharedViewOwnerButton();
+}
+
+function leaveSharedResultView(){
+
+  if(!isViewingSharedResult) return;
+
+  isViewingSharedResult = false;
+  viewingSharedId = null;
+  viewingSharedOwnerUid = null;
+  document.getElementById("sharedViewBanner").style.display = "none";
+
+  // 주소에 ?shared=가 남아 있으면 새로고침 때 공유자 사진이 다시 열리므로 지운다.
+  if(location.search.includes("shared=")){
+    history.replaceState(null, "", location.pathname + location.hash);
+  }
+}
+
+// 링크를 만든 본인이 자기 링크를 열었을 때만 [삭제] 버튼을 보여준다.
+// 로그인 상태는 페이지 로드 직후 늦게 복원될 수 있어 상태 변화 때도 다시 확인.
+function refreshSharedViewOwnerButton(){
+  const btn = document.getElementById("sharedViewDeleteBtn");
+  if(!btn) return;
+  btn.style.display =
+  isViewingSharedResult && viewingSharedOwnerUid && auth.currentUser && auth.currentUser.uid === viewingSharedOwnerUid
+    ? "inline-block"
+    : "none";
+}
+
+auth.onAuthStateChanged(()=> refreshSharedViewOwnerButton());
 
 async function shareResultAsImageFallback(shapeName){
 
@@ -3434,7 +3735,18 @@ async function restoreSavedResultFromUrl(){
       await db.collection("sharedResults").doc(sharedId).get();
 
       if(doc.exists){
-        data = doc.data();
+
+        // TTL 자동 삭제는 만료 즉시 실행되지 않으므로(보통 수일 내),
+        // 화면에서 만료 여부를 직접 확인해 지난 링크의 사진은 보여주지 않는다.
+        const sharedData = doc.data();
+
+        if(isShareExpired(sharedData)){
+          alert("공유 기간(7일)이 지난 링크예요. 공유한 사람에게 새 링크를 요청해주세요.");
+        }
+        else{
+          data = sharedData;
+        }
+
       }
       else{
         alert("공유된 결과를 찾을 수 없습니다. 링크가 만료되었거나 잘못됐을 수 있어요.");
@@ -3443,12 +3755,19 @@ async function restoreSavedResultFromUrl(){
     }
     catch(error){
       console.error(error);
-      alert("공유된 결과를 불러오지 못했습니다.");
+      // 보안 규칙상 만료·삭제된 문서는 읽기 자체가 거부될 수 있어 같은 안내를 한다.
+      alert("공유된 결과를 불러오지 못했습니다. 링크가 만료·삭제되었거나 잘못됐을 수 있어요.");
     }
 
   }
 
   if(!data) return;
+
+  // 공유받은 사진으로는 재공유·AI 합성을 못 하게 받는 사람 화면으로 표시
+  // (카드 렌더링 전에 설정해야 AI 합성 버튼이 처음부터 숨겨진다)
+  if(sharedId){
+    enterSharedResultView(sharedId, data.ownerUid);
+  }
 
   showPage("analyzePage");
   setGender(data.gender === "male" ? "male" : "female");
@@ -3497,6 +3816,8 @@ async function restoreSavedResultFromUrl(){
 /* ===== 초기화 ===== */
 
 function resetPage(){
+
+  leaveSharedResultView();
 
   currentImage = null;
   faceLandmarks = null;

@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// HairTone-AI Firestore 보안 규칙 (2026-12-04 작성, 아직 배포하지 않음)
+// 근거: docs/SHARE_PRIVACY_REVIEW.md
+// - 앱이 쓰는 컬렉션은 sharedResults 하나뿐이다. 나머지 경로는 아래에
+//   규칙이 없으므로 모두 거부된다 (로그인은 Firebase Auth라 Firestore 규칙과 무관).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /sharedResults/{shareId} {
+
+      // 공유 링크로 문서 하나만 읽을 수 있다. 만료됐거나 만료일이 없는
+      // (개선 전) 문서는 읽기 거부 → TTL 삭제가 늦어도 사진이 보이지 않는다.
+      allow get: if resource.data.expiresAt is timestamp
+                 && resource.data.expiresAt > request.time;
+
+      // 전체 목록 조회 금지 — 다른 사람의 공유 사진을 모아 볼 수 없게 한다.
+      allow list: if false;
+
+      // 로그인 사용자만, 본인 uid로, 정해진 필드만, 최대 7일(+1시간 여유) 만료로 생성.
+      // createdAt은 serverTimestamp()여야 하고, 만료일은 클라이언트가 늘릴 수 없다.
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(
+             ['image', 'gender', 'hairLength', 'style', 'createdAt', 'expiresAt', 'ownerUid', 'noticeVersion'])
+        && request.resource.data.keys().hasAll(
+             ['image', 'gender', 'createdAt', 'expiresAt', 'ownerUid'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(7 * 24 + 1, 'h')
+        && request.resource.data.image is string
+        && request.resource.data.image.size() <= 200 * 1024
+        && request.resource.data.gender in ['male', 'female'];
+
+      // 생성 후 수정 금지 (uid·만료일 변경 차단)
+      allow update: if false;
+
+      // 만든 사람만 삭제
+      allow delete: if request.auth != null
+                    && resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}
