@@ -49,7 +49,10 @@ HairProject/
   **이때 사용자 얼굴 사진이 Google 외부 서비스로 전송된다.**
   전송은 반드시 동의 게이트(`hasValidAiConsent()`, uid별·안내문 버전별 localStorage 기록)를 통과한
   `runHairstyleSynthesis()`에서만 일어난다. 안내문을 바꾸면 `AI_CONSENT_VERSION`을 올린다.
-- 전역 상태: `currentImage`(dataURL), `faceLandmarks`, `gender`, `lastRecommend`(베스트 1개).
+- 전역 상태: `currentImage`(dataURL), `faceLandmarks`, `gender`, `lastRecommend`(베스트 1개 — 공유 카드 등 기존 의미 유지).
+  AI 합성용: `lastSynthCandidates`(베스트+대안), `aiSynthTarget`(고른 스타일), `aiSynthRequestSeq`(늦게 온 응답 무시).
+  공유용: `SHARE_LINK_ENABLED`(현재 false), `isViewingSharedResult`(공유받은 화면 → 재공유·AI 합성 차단).
+- `hairDB`의 `image`는 카드 표시뿐 아니라 **Gemini에 참고 사진으로 전송**된다. 사진을 추가·교체할 때 스타일 일치, 워터마크·실존 인물(저작권·초상권)을 확인한다.
 
 자세한 내용: [docs/TECHNICAL_ARCHITECTURE.md](docs/TECHNICAL_ARCHITECTURE.md),
 가상 체험 설계: [docs/HAIRSTYLE_VIRTUAL_TRYON.md](docs/HAIRSTYLE_VIRTUAL_TRYON.md).
@@ -91,6 +94,8 @@ HairProject/
 - 로컬 실행: `python -m http.server 8000` → `http://localhost:8000` (`file://`은 `gb_model.json` fetch 실패).
 - AI 합성은 배포된 Cloud Function을 호출한다. CORS 허용: GitHub Pages 도메인, `localhost`, `192.168.x.x`.
 - **실제로 실행해 확인한 것만 "완료"로 표시**한다. 미검증은 "구현됨(미검증)"으로 적는다.
+- 검증 수준을 구분해 적는다: 코드 구현 / 로컬 자동 테스트(요청 가로채기·가짜 응답) / 실제 Gemini / 배포 사이트 / 실제 휴대폰. (STATE.md 0장 표)
+- 실제 Gemini 호출은 과금된다 — 사용자 승인 없이 테스트하지 않는다. 자동 테스트는 Function 요청을 가로채 가짜 응답을 준다.
 - 측정하지 않은 수치(정확도, 처리 시간, 유사도)를 문서에 쓰지 않는다.
 - 테스트 결과는 [docs/TEST_PLAN.md](docs/TEST_PLAN.md) 의 "실제 결과" 칸에 기록한다.
 

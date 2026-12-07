@@ -15,6 +15,9 @@ let faceLandmarks = null;
 let gender = "female";
 let activeCamera = null;
 let lastRecommend = [];
+let lastSynthCandidates = []; // AI 합성 가능한 스타일 (베스트 + 대안)
+let aiSynthTarget = null;     // 이번에 합성할 스타일 — 동의 화면을 거쳐도 유지
+let aiSynthRequestSeq = 0;    // 합성 요청 번호 — 늦게 온 이전 응답이 최신 결과를 덮지 않게
 let authMode = "login";
 
 let gbModel = null;
@@ -2176,7 +2179,8 @@ function withdrawAiConsent(){
   alert("사진 전송 동의를 철회했어요. 다음에 AI 합성을 이용하면 다시 안내해 드릴게요.");
 }
 
-async function synthesizeHairstylePreview(){
+// styleIndex: lastSynthCandidates의 인덱스 (0 = 베스트). 생략하면 베스트.
+async function synthesizeHairstylePreview(styleIndex){
 
   if(!auth.currentUser){
     alert("AI 합성 미리보기는 로그인 후 이용할 수 있어요.");
@@ -2194,6 +2198,12 @@ async function synthesizeHairstylePreview(){
     alert("다른 사람이 공유한 사진으로는 AI 합성을 할 수 없어요. 내 사진을 올려 분석한 뒤 이용해주세요.");
     return;
   }
+
+  // 누른 카드의 스타일을 기억해 둔다. 동의 안내를 거쳐 agreeAiConsent()
+  // → runHairstyleSynthesis()로 넘어가도 같은 스타일이 합성되게 하기 위함.
+  aiSynthTarget =
+  lastSynthCandidates[Number.isInteger(styleIndex) ? styleIndex : 0] ||
+  lastRecommend[0];
 
   // 현재 계정·현재 안내문 버전의 동의가 없으면 안내 화면만 띄우고
   // 여기서 멈춘다. 전송은 agreeAiConsent()를 거쳐야만 일어난다.
@@ -2221,8 +2231,15 @@ async function runHairstyleSynthesis(justAgreed){
     return;
   }
 
+  // 사용자가 고른 카드의 스타일 (없으면 예전처럼 베스트)
   const style =
-  lastRecommend[0];
+  aiSynthTarget || lastRecommend[0];
+
+  // [2026-12-07 수정] 대안 카드가 생기면서 "A 합성 중 창 닫기 → B 합성"이
+  // 가능해졌는데, A 응답이 B보다 늦게 오면 B 결과 화면을 A가 덮어써서
+  // 고르지 않은 스타일이 표시됐다. 요청마다 번호를 매기고, 응답이 왔을 때
+  // 가장 최근 요청이 아니면 화면을 건드리지 않는다. (전송 자체는 그대로)
+  const mySeq = ++aiSynthRequestSeq;
 
   document.getElementById("aiConsentView").style.display = "none";
   document.getElementById("aiResultView").style.display = "block";
@@ -2288,6 +2305,8 @@ async function runHairstyleSynthesis(justAgreed){
     const data =
     await response.json();
 
+    if(mySeq !== aiSynthRequestSeq) return; // 더 최근 요청이 있음 → 이 결과는 버림
+
     if(!response.ok){
       throw new Error(data.error || "합성에 실패했습니다.");
     }
@@ -2304,6 +2323,8 @@ async function runHairstyleSynthesis(justAgreed){
   catch(error){
 
     console.error(error);
+
+    if(mySeq !== aiSynthRequestSeq) return; // 이전 요청의 실패가 최신 화면을 덮지 않게
 
     statusText.textContent =
     "미리보기 생성에 실패했어요: " + error.message;
@@ -2621,6 +2642,15 @@ async function runRecommendation(){
   lastRecommend =
   recommend;
 
+  // AI 합성 대상 후보 = 베스트 + 대안. lastRecommend는 공유 카드 등
+  // 다른 곳에서 "베스트"의 뜻으로 쓰고 있어 건드리지 않고 따로 둔다.
+  // 카드 버튼은 이 배열의 인덱스로 스타일을 가리킨다.
+  lastSynthCandidates =
+  [...recommend, ...alternatives];
+
+  // 다시 분석하면 이전 결과의 합성 대상은 의미가 없으므로 비운다.
+  aiSynthTarget = null;
+
   document
   .getElementById("faceShapeResult")
   .innerText =
@@ -2771,7 +2801,7 @@ async function runRecommendation(){
   // 카드 하나를 그리는 로직을 함수로 빼서, 메인 베스트 매치 카드와
   // "다른 추천 더보기"에 접히는 대안 카드들이 완전히 같은 마크업을
   // 쓰도록 한다(isBest만 다름).
-  function buildHairCardHTML(hair, isBest, rank){
+  function buildHairCardHTML(hair, isBest, rank, synthIndex){
 
     // "Oval 추천" 같은 태그는 원래 배정된 얼굴형 전용 문구라, 다른
     // 얼굴형 결과에 그대로 뜨면 reason과 같은 문제가 생긴다. convention
@@ -2830,15 +2860,15 @@ async function runRecommendation(){
       ? `<p class="note-box">이 스타일이 적합한 이유: <strong>${hair.reasons.join(", ")}</strong> 조건에 해당해요.</p>`
       : "";
 
-    // 베스트 매치 카드에만 AI 합성 미리보기 버튼을 둔다. 실제 스타일
-    // 데이터는 onclick 문자열에 직접 넣지 않고(따옴표 깨짐 방지),
-    // synthesizeHairstylePreview()가 lastRecommend[0]을 그대로
-    // 읽어가게 한다.
+    // AI 합성 미리보기 버튼. 예전에는 베스트 카드에만 있었는데, 대안
+    // 스타일도 직접 써보고 비교하고 싶다는 요구(교수님 피드백 STEP 4~5)에
+    // 따라 대안 카드에도 둔다. 실제 스타일 데이터는 onclick 문자열에 직접
+    // 넣지 않고(따옴표 깨짐 방지) lastSynthCandidates의 인덱스만 넘긴다.
     // 공유받은 결과(다른 사람 사진)에서는 AI 합성 버튼을 만들지 않는다 —
     // 받는 사람의 동의로 공유자 얼굴이 Gemini로 전송되는 것을 막기 위함.
     const aiPreviewButtonHTML =
-    isBest && !isViewingSharedResult
-      ? `<button type="button" class="ai-preview-btn" onclick="synthesizeHairstylePreview()">✨ AI로 이 스타일 미리 써보기</button>`
+    !isViewingSharedResult && Number.isInteger(synthIndex)
+      ? `<button type="button" class="ai-preview-btn" onclick="synthesizeHairstylePreview(${synthIndex})">✨ AI로 이 스타일 미리 써보기</button>`
       : "";
 
     return `
@@ -2875,8 +2905,8 @@ async function runRecommendation(){
     `;
   }
 
-  recommend.forEach(hair=>{
-    hairCards.innerHTML += buildHairCardHTML(hair, true, 1);
+  recommend.forEach((hair, i)=>{
+    hairCards.innerHTML += buildHairCardHTML(hair, true, 1, i);
   });
 
   // 메인으로 뽑히지 못한 나머지는 숨겨뒀다가, 사용자가 원할 때만
@@ -2892,7 +2922,7 @@ async function runRecommendation(){
       onclick="toggleAltHairCards()"
     >다른 추천 스타일 더보기 (${alternatives.length})</button>
     <div id="altHairCards" class="alt-hair-cards" style="display:none;">
-      ${alternatives.map((hair, i)=> buildHairCardHTML(hair, false, i + 2)).join("")}
+      ${alternatives.map((hair, i)=> buildHairCardHTML(hair, false, i + 2, recommend.length + i)).join("")}
     </div>
     `;
 
@@ -3822,6 +3852,8 @@ function resetPage(){
   currentImage = null;
   faceLandmarks = null;
   lastRecommend = [];
+  lastSynthCandidates = [];
+  aiSynthTarget = null;
 
   const preview = document.getElementById("preview");
   const video = document.getElementById("camera");

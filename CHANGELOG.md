@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-12-07 — Fix + Docs: 공유·P1 종합 점검, 합성 응답 순서 버그 수정
+
+- **유형**: Fix (P1), Docs
+- **변경 파일**: `script.js` / 문서: `STATE.md`, `CLAUDE.md`, `CHANGELOG.md`, `docs/HAIRSTYLE_VIRTUAL_TRYON.md`(18-1·18-2), `docs/SHARE_PRIVACY_REVIEW.md`(10-8), `docs/TEST_PLAN.md`(2-3), `docs/FINAL_REPORT_NOTES.md`
+- **변경 내용 (코드)**: `runHairstyleSynthesis()`에 요청 번호(`aiSynthRequestSeq`) 비교 — 최신 요청이 아닌 응답·오류는 화면에 반영하지 않음. 전송 여부·내용·동의 확인은 변경 없음.
+- **변경 이유**: A 스타일 합성 중 창을 닫고 B를 고르면, 늦게 도착한 A 응답이 B 결과 화면을 덮어 고르지 않은 스타일이 표시됨 (자동 테스트로 재현).
+- **변경 내용 (문서)**: 검증 수준 요약표(STATE 0장), 링크 공유 미운영 확정, 참고 사진 23장 육안 점검 결과, 캐시 설계 검토(구현 안 함), 새 발견 문제 #15~#19.
+- **변경하지 않은 것**: P0 동의, 얼굴형·피부톤 분석, 추천 알고리즘, Gemini 모델, `functions/index.js`, Firebase 설정, 참고 사진 파일.
+- **테스트 결과**: 종합 점검 18/18(2회), P0 26/26, 공유 SH-1~5 35/35(링크 공유를 테스트 브라우저에만 켜서 재현). 실제 Gemini·배포 사이트·실제 휴대폰 미실시.
+- **커밋**: 2026-12-07 P1 변경과 함께 커밋·푸시 ("feat: add AI hairstyle preview for alternative styles"). 커밋 직전 테스트 재실행: P0 26/26, 공유 35/35, P1 12/12, 종합 18/18
+
+## 2026-12-04 — Feat: 대안 스타일 카드에도 AI 합성 버튼
+
+- **변경 파일**: `script.js` / 문서: `STATE.md`, `docs/TEST_PLAN.md`, `docs/HAIRSTYLE_VIRTUAL_TRYON.md`, `CHANGELOG.md`
+- **변경 내용**: "다른 추천 스타일 더보기"의 대안 카드마다 [✨ AI로 이 스타일 미리 써보기] 버튼. 새 전역 `lastSynthCandidates`(베스트+대안)와 `aiSynthTarget`(고른 스타일, 동의 화면을 거쳐도 유지). `synthesizeHairstylePreview(styleIndex)` — 인자 없으면 기존처럼 베스트. `lastRecommend`는 다른 기능에서 쓰므로 그대로 둠.
+- **변경 이유**: 베스트 1개만 합성 가능 → 교수님 피드백 STEP 4~5(선택·비교) 보완
+- **변경하지 않은 것**: P0 동의 게이트, 공유받은 화면 차단, `functions/index.js`, 추천 알고리즘
+- **테스트 결과**: 로컬 자동 테스트 12/12 (TEST_PLAN TC-25). 실제 Gemini 합성·실기기 미확인. 2026-12-07 커밋·푸시.
+
 ## 2026-12-04 — Chore: 링크 공유 끄기
 
 - **변경 파일**: `script.js`, 문서(STATE, CLAUDE, TEST_PLAN, SHARE_PRIVACY_REVIEW)
