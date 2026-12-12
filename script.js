@@ -18,6 +18,8 @@ let lastRecommend = [];
 let lastSynthCandidates = []; // AI 합성 가능한 스타일 (베스트 + 대안)
 let aiSynthTarget = null;     // 이번에 합성할 스타일 — 동의 화면을 거쳐도 유지
 let aiSynthRequestSeq = 0;    // 합성 요청 번호 — 늦게 온 이전 응답이 최신 결과를 덮지 않게
+let lastFaceShape = null;     // 마지막 분석 얼굴형 키 (예: "Long Face") — 공유 카드 설명 선택용
+let lastAiPreview = null;     // 화면에 표시 중인 합성 결과 {dataUrl, mimeType, styleName} — 저장 버튼용
 let authMode = "login";
 
 let gbModel = null;
@@ -1612,6 +1614,166 @@ const hairDB = [
 }
 ];
 
+/* -----------------------------------------------------
+   AI 합성 전용 스타일 설명 (2026-12-09 추가)
+
+   실제 합성 결과(히피펌 2회·언발란스컷·미디엄 C컬펌)를 보니, 참고
+   사진보다 글자 지시가 결과를 끌고 갔다. 예전에는 카드용 홍보 문장
+   (point: "풍성한 컬이…", "턱 주변에 볼륨…")을 그대로 보내서 부피가
+   과장되거나 턱 기장 단발로 바뀌었고, "히피펌" 같은 국내 용어는 옛날식
+   강한 파마로 해석됐다. 그래서 합성에는 홍보 문장 대신 "모양"만 적은
+   영어 설명을 따로 보낸다.
+   - visual: 모양 설명 / core: 바뀌면 안 되는 핵심 / adjustable: 얼굴에
+     맞춰 조정해도 되는 부분 (추천 스타일이 다른 스타일로 바뀌지 않게)
+   - useReference:false — 참고 사진이 스타일과 맞지 않는 경우(미디엄
+     C컬펌에 긴 머리 사진) 사진을 보내지 않고 설명만 쓴다.
+   - hairDB(추천 알고리즘 데이터)는 건드리지 않기 위해 이름으로 따로 둔다.
+   ----------------------------------------------------- */
+const hairSynthSpec = {
+
+  "레이어드컷":{
+    visual:"long straight hair (below the collarbone) with soft face-framing layers starting around the cheekbones, light side-swept bangs, airy ends that turn slightly inward or outward",
+    core:"long length, visible but blended face-framing layers, mostly straight texture",
+    adjustable:"where the face-framing layers start, bang length and direction, amount of movement at the ends"
+  },
+  "C컬펌":{
+    visual:"medium length hair around the collarbone, smooth straight lengths with ends curving softly inward in a gentle C shape, no bangs, natural part",
+    core:"collarbone length, smooth lengths, soft inward C-curl only at the ends",
+    adjustable:"exact length within collarbone range, part position, how much the ends curve"
+  },
+  "웨이브펌":{
+    visual:"long hair with loose, soft natural waves from mid-length to ends, light layers, no bangs",
+    core:"long length, loose waves on the lower half",
+    adjustable:"wave size, where the waves start, part position"
+  },
+  "S컬펌":{
+    visual:"long hair with soft, loose S-shaped waves flowing downward from mid-length, light layers, no bangs, vertical flow",
+    core:"long length, flowing S-shaped waves",
+    adjustable:"wave size, where the waves start, volume near the cheeks"
+  },
+  "히피펌":{
+    visual:"long hair with loose, irregular soft waves and bends from mid-length to ends, lightly side-swept bangs, airy natural texture, volume kept close to the head",
+    core:"long length, irregular soft wavy texture throughout the lower lengths, side-swept bangs",
+    adjustable:"wave size and softness, bang length, volume near the cheeks"
+  },
+  "글램펌":{
+    visual:"long hair with smooth roots and large, soft, bouncy curls from mid-length to ends, fullness on the lower half, glossy natural finish",
+    core:"long length, large soft curls on the lower half, smooth top",
+    adjustable:"curl size, where the curls start, part position"
+  },
+  "히메컷":{
+    visual:"long straight hair with straight-cut bangs and side locks cut straight at cheek-to-jaw level framing the face, the rest of the hair long and straight",
+    core:"long straight hair, straight bangs, distinct cheek-to-jaw-level side locks",
+    adjustable:"bang thickness, exact side lock length between cheek and jaw"
+  },
+  "미디엄 C컬펌":{
+    visual:"medium length hair resting on the shoulders (not a chin-length bob), soft C-curl at the ends, light face-framing pieces, no bangs",
+    core:"shoulder length, soft C-curl ends",
+    adjustable:"exact length within shoulder range, face-framing pieces, part position",
+    useReference:false
+  },
+  "트위스터펌":{
+    visual:"long hair with soft, loosely twisted spiral waves from mid-length to ends, defined but relaxed texture, no bangs",
+    core:"long length, twisted spiral wave texture on the lower lengths",
+    adjustable:"spiral size and softness, where the texture starts, part position"
+  },
+  "언발란스컷":{
+    visual:"short asymmetric bob with a deep side part: one side longer, reaching around the chin, the other side shorter and tucked behind the ear, sleek straight texture, swept side bang",
+    core:"short length, clear asymmetry between left and right, deep side part",
+    adjustable:"which side is longer, bang length, how close the ends sit to the jaw"
+  },
+  "웨이비펌":{
+    visual:"long hair with large, loose, wide waves flowing down the sides, side-swept bangs, light layers",
+    core:"long length, large loose waves, side-swept bangs",
+    adjustable:"wave size, bang length, volume around the jaw"
+  },
+  "블런트컷":{
+    visual:"medium straight hair cut in one clean horizontal line between the jaw and the shoulders, no layers, no bangs",
+    core:"one blunt straight hemline between jaw and shoulders, no layers",
+    adjustable:"exact hemline height, part position"
+  },
+  "애즈펌":{
+    visual:"men's medium-short hair with bangs parted to one side and softly waved, the forehead partly visible, soft natural S-wave on top, tidy sides",
+    core:"side-parted soft wavy bangs, partly visible forehead",
+    adjustable:"part side, bang length, wave softness"
+  },
+  "리프컷":{
+    visual:"men's medium-short hair with bangs that split in the middle and curve outward like leaves, soft layers, sides covering the top of the ears",
+    core:"center-split bangs curving outward, layered medium-short length",
+    adjustable:"bang length, how much forehead shows, side length"
+  },
+  "시스루뱅":{
+    visual:"men's medium-short hair with light, see-through bangs lying down over the forehead, soft straight texture, tidy sides",
+    core:"thin see-through bangs covering the forehead",
+    adjustable:"bang length and density, side length"
+  },
+  "쉐도우펌":{
+    visual:"men's medium-short hair with a soft, natural wave on top, side-swept, slight volume, tidy sides",
+    core:"soft natural wave on top, side-swept direction",
+    adjustable:"wave strength, top volume, bang length"
+  },
+  "투블럭컷":{
+    visual:"men's two-block cut: sides and back cut short, top left longer and falling naturally forward or to the side, natural matte finish",
+    core:"short sides and back with clearly longer top hair",
+    adjustable:"top length, fringe direction, side length"
+  },
+  "가일컷":{
+    visual:"men's short-medium hair with bangs parted to one side, part of the forehead shown with a soft comma-like curve at the bang ends, tidy sides, natural matte finish",
+    core:"side part with partly exposed forehead, curved bang ends",
+    adjustable:"part side, how much forehead shows, top volume"
+  },
+  "드롭컷":{
+    visual:"men's short hair with bangs dropping straight down over the forehead, neat rounded outline, tidy sides, natural matte finish",
+    core:"short length, bangs falling straight down",
+    adjustable:"bang length, side length, top volume"
+  },
+  "텍스처컷":{
+    visual:"men's short textured cut with a choppy, piecey top and natural messy movement, short tidy sides, natural matte finish",
+    core:"short length, visibly textured piecey top",
+    adjustable:"top length, fringe direction, amount of texture"
+  },
+  "크롭컷":{
+    visual:"men's short crop: short textured top with a short straight fringe line on the forehead, sides tapered short",
+    core:"short textured top, short straight fringe, short sides",
+    adjustable:"fringe height, how short the sides are"
+  },
+  "페이드컷":{
+    visual:"men's short cut with sides gradually tapered from short to very short (a natural low taper fade), top a little longer and neatly styled",
+    core:"gradual fade on the sides, slightly longer top",
+    adjustable:"fade height, top length and direction"
+  },
+  "포마드컷":{
+    visual:"men's neat side-part style with the top combed back and to the side, short tidy sides, soft natural matte-to-light-shine finish (not wet or greasy)",
+    core:"clean side part, top combed back and to the side",
+    adjustable:"part side, top height, finish shine"
+  }
+
+};
+
+/* 얼굴형별 합성 조정 방향 (영어, Gemini 지시용).
+   여성은 faceShapePrinciples(Pasupa et al., 2019 Algorithm 1)를, 남성은
+   남성 카드의 추천 이유(그루밍 관례)를 옮긴 것이다 — 추천 근거와 합성
+   조정 방향이 서로 어긋나지 않게 하기 위함. */
+const synthFaceGuide = {
+
+  female:{
+    "Oval Face":"The face is balanced; keep the style's natural proportions without extreme changes.",
+    "Round Face":"For a round face, favor vertical lines: face-framing pieces or side-swept bangs that fall below the cheekbones, and avoid width at the cheeks and heavy straight-across bangs.",
+    "Square Face":"For a square face, soften the jawline with movement or side-swept bangs around the jaw, and avoid a hard straight line right at the jaw.",
+    "Heart Face":"For a heart-shaped face, balance the wider forehead and narrower chin: side-swept bangs, a little more softness around the jaw, and no extra volume on the crown.",
+    "Long Face":"For a long face, reduce vertical length: some bangs or soft movement at the sides, and no extra height on the crown."
+  },
+
+  male:{
+    "Oval Face":"The face is balanced; keep the style's natural proportions.",
+    "Round Face":"For a round face, keep the sides neat and avoid width at the sides; a little height on top is fine.",
+    "Square Face":"For a square face, keep a clean, tidy outline; the defined jawline can stay visible.",
+    "Heart Face":"For a heart-shaped face, use the fringe direction to soften the wider forehead and avoid extra volume on the crown.",
+    "Long Face":"For a long face, avoid height on top and let the fringe come forward to shorten the face visually."
+  }
+
+};
+
 /* ===== 연예인 데이터 ===== */
 
 const celebrityByFaceShape = {
@@ -2009,6 +2171,21 @@ function matchPercent(hair, hairLength, style){
 const SYNTHESIZE_FUNCTION_URL =
 "https://us-central1-hairstylefinder.cloudfunctions.net/synthesizeHairstyle";
 
+// 합성 프롬프트 버전 (2026-12-09). v2 = 개선 프롬프트(기본), v1 = 예전
+// 프롬프트 그대로. 같은 사진·같은 스타일로 전후를 비교하려고 v1을 남겨
+// 두었다 — 주소 뒤에 ?synthPrompt=v1 을 붙이면 v1으로 요청한다.
+// (Function은 promptVersion이 없으면 v1으로 처리 → 예전 화면 코드도 그대로 동작)
+const AI_SYNTH_PROMPT_VERSION = (()=>{
+  try{
+    return new URLSearchParams(location.search).get("synthPrompt") === "v1"
+      ? "v1"
+      : "v2";
+  }
+  catch(error){
+    return "v2";
+  }
+})();
+
 // 같은 출처(images/...)의 정적 이미지를 fetch해서 base64 data URL로
 // 바꾼다. synthesizeHairstylePreview()가 스타일 참고 사진을 Gemini에
 // 같이 보낼 때 쓴다.
@@ -2094,7 +2271,10 @@ async function resizeImageForSynthesis(dataUrl, maxDim){
      이미지나 이메일 같은 개인정보는 저장하지 않는다.
    - 안내문 내용을 바꾸면 AI_CONSENT_VERSION을 올린다. 버전이 다른
      기존 동의는 무효로 보고 다시 동의를 받는다. */
-const AI_CONSENT_VERSION = "2026-11-30-v1";
+// 2026-12-09-v2: 합성 품질 개선으로 사진과 함께 "선택한 스타일 설명 ·
+// 성별 · 분석된 얼굴형에 맞춘 조정 방향"도 보내게 되어 안내문에 추가하고
+// 버전을 올렸다 → 기존 동의자도 한 번 다시 동의하게 된다.
+const AI_CONSENT_VERSION = "2026-12-09-v2";
 const AI_CONSENT_ITEM = "gemini-face-photo-transfer";
 const AI_CONSENT_KEY_PREFIX = "hsf_aiConsent_";
 
@@ -2255,6 +2435,11 @@ async function runHairstyleSynthesis(justAgreed){
 
   modal.style.display = "flex";
   resultImg.style.display = "none";
+
+  // 새 요청을 시작하면 이전 결과의 저장 버튼은 숨긴다 (다른 스타일 결과가 저장되지 않게)
+  lastAiPreview = null;
+  document.getElementById("aiSaveBtn").style.display = "none";
+
   statusText.textContent =
   "AI가 헤어스타일을 합성하는 중이에요... (몇 초에서 십몇 초 정도 걸릴 수 있어요)";
 
@@ -2273,16 +2458,56 @@ async function runHairstyleSynthesis(justAgreed){
     // (예: C컬펌인데 훨씬 짧게 나오는 등) 참고 사진이랑 다르게 나올 수
     // 있다. hairDB에 이미 있는 실제 스타일 사진을 같이 보내서 "이
     // 사진처럼" 합성하도록 한다. 못 불러와도 텍스트만으로 진행된다.
+    const useV2 =
+    AI_SYNTH_PROMPT_VERSION === "v2";
+
+    // [2026-12-09] v2는 홍보 문장 대신 모양 설명(hairSynthSpec)을 쓴다.
+    // 참고 사진이 스타일과 맞지 않는 항목(useReference:false)은 사진을
+    // 보내지 않는다. v1은 비교 기준이라 예전과 똑같이 보낸다.
+    const synthSpec =
+    hairSynthSpec[style.name] || null;
+
+    const sendReference =
+    !(useV2 && synthSpec && synthSpec.useReference === false);
+
     let styleImageBase64 = null;
     let styleImageMimeType = null;
 
-    try{
-      const styleImg = await fetchImageAsBase64(style.image);
-      styleImageBase64 = styleImg.base64;
-      styleImageMimeType = styleImg.mimeType;
+    if(sendReference){
+      try{
+        const styleImg = await fetchImageAsBase64(style.image);
+        styleImageBase64 = styleImg.base64;
+        styleImageMimeType = styleImg.mimeType;
+      }
+      catch(error){
+        console.warn("스타일 참고 이미지를 불러오지 못해 텍스트 설명만으로 진행합니다.", error);
+      }
     }
-    catch(error){
-      console.warn("스타일 참고 이미지를 불러오지 못해 텍스트 설명만으로 진행합니다.", error);
+
+    const requestBody = {
+      imageBase64: base64Data,
+      mimeType: mimeType,
+      styleName: style.name,
+      styleDescription: style.point || style.reason || "",
+      styleImageBase64: styleImageBase64,
+      styleImageMimeType: styleImageMimeType
+    };
+
+    // v2에서만 함께 보내는 분석 결과 (사진 외 추가 항목 — 동의 안내문에
+    // 명시하고 AI_CONSENT_VERSION을 올렸다). 새로 수집하는 정보는 없다.
+    if(useV2){
+      const styleGender =
+      style.gender === "male" ? "male" : "female";
+
+      // v2 Function은 홍보 문장을 쓰지 않으므로 보내지 않는다 (불필요한 전송 줄이기)
+      delete requestBody.styleDescription;
+      requestBody.promptVersion = "v2";
+      requestBody.gender = styleGender;
+      requestBody.styleVisual = synthSpec ? synthSpec.visual : (style.point || "");
+      requestBody.styleCore = synthSpec ? synthSpec.core : "";
+      requestBody.styleAdjustable = synthSpec ? synthSpec.adjustable : "";
+      requestBody.faceGuide =
+      (synthFaceGuide[styleGender] && synthFaceGuide[styleGender][lastFaceShape]) || "";
     }
 
     const response =
@@ -2292,14 +2517,7 @@ async function runHairstyleSynthesis(justAgreed){
         "Content-Type":"application/json",
         "Authorization":`Bearer ${idToken}`
       },
-      body: JSON.stringify({
-        imageBase64: base64Data,
-        mimeType: mimeType,
-        styleName: style.name,
-        styleDescription: style.point || style.reason || "",
-        styleImageBase64: styleImageBase64,
-        styleImageMimeType: styleImageMimeType
-      })
+      body: JSON.stringify(requestBody)
     });
 
     const data =
@@ -2316,6 +2534,13 @@ async function runHairstyleSynthesis(justAgreed){
 
     resultImg.style.display = "block";
 
+    lastAiPreview = {
+      dataUrl: resultImg.src,
+      mimeType: data.mimeType,
+      styleName: style.name
+    };
+    document.getElementById("aiSaveBtn").style.display = "block";
+
     statusText.textContent =
     `"${style.name}" 스타일을 적용한 미리보기예요.`;
 
@@ -2331,6 +2556,99 @@ async function runHairstyleSynthesis(justAgreed){
 
   }
 
+}
+
+/* [2026-12-09] 합성 결과 이미지 저장
+
+   기존 "이미지로 저장"은 분석 결과 카드(#shareCard)만 저장해서 합성
+   결과는 저장할 방법이 없었다. 표시 중인 합성 이미지를 기기에만 저장한다
+   (서버 전송·보관 없음).
+   - 휴대폰: <a download>가 인앱 브라우저·iOS에서 자주 무시되므로, 파일
+     공유를 지원하면 공유 시트를 띄운다 (iOS "이미지 저장", 안드로이드 갤러리 등).
+   - 그 외(컴퓨터 등): 바로 다운로드. */
+// [2026-12-13] 휴대폰에서 저장 버튼을 빠르게 두 번 누르면 첫 공유 시트가
+// 떠 있는 동안 두 번째 share()가 InvalidStateError로 실패해 다운로드로
+// 넘어갔다 (iOS에서 이미지 창이 하나 더 열림). 처리 중에는 버튼을 잠가
+// 한 번에 하나만 처리한다.
+let aiSaveInProgress = false;
+
+async function saveAiPreviewImage(){
+
+  if(aiSaveInProgress) return;
+
+  const saveBtn =
+  document.getElementById("aiSaveBtn");
+
+  aiSaveInProgress = true;
+  if(saveBtn) saveBtn.disabled = true;
+
+  try{
+    await saveAiPreviewImageInner();
+  }
+  finally{
+    aiSaveInProgress = false;
+    if(saveBtn) saveBtn.disabled = false;
+  }
+}
+
+async function saveAiPreviewImageInner(){
+
+  if(!lastAiPreview){
+    alert("저장할 합성 결과가 없어요.");
+    return;
+  }
+
+  const { dataUrl, mimeType, styleName } = lastAiPreview;
+
+  const ext =
+  /jpe?g/.test(mimeType || "") ? "jpg" : "png";
+
+  const fileName =
+  `AI헤어미리보기_${styleName}.${ext}`;
+
+  let blob;
+  try{
+    blob = await (await fetch(dataUrl)).blob();
+  }
+  catch(error){
+    console.error(error);
+    alert("이미지를 준비하는 중 오류가 발생했어요.");
+    return;
+  }
+
+  const file =
+  new File([blob], fileName, { type: blob.type || mimeType || "image/png" });
+
+  const isMobile =
+  (navigator.userAgentData && navigator.userAgentData.mobile) ||
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+  if(isMobile && navigator.canShare && navigator.canShare({ files:[file] })){
+    try{
+      await navigator.share({ files:[file], title:"AI 헤어 미리보기" });
+      return;
+    }
+    catch(error){
+      // 사용자가 공유 시트를 닫은 경우(AbortError)는 정상 흐름
+      if(error.name === "AbortError") return;
+      console.warn("공유 시트를 열지 못해 다운로드로 진행합니다.", error);
+    }
+  }
+
+  const url =
+  URL.createObjectURL(blob);
+
+  const link =
+  document.createElement("a");
+
+  link.download = fileName;
+  link.href = url;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  // 다운로드가 시작될 시간을 준 뒤 메모리 해제
+  setTimeout(()=> URL.revokeObjectURL(url), 10000);
 }
 
 function closeAiPreview(){
@@ -2611,6 +2929,10 @@ async function runRecommendation(){
 
   const shape =
   analysis.shape;
+
+  // 공유 이미지 카드가 스타일 설명을 고를 때 실제 분석 얼굴형과 비교하는 데 쓴다.
+  lastFaceShape =
+  shape;
 
   const skinResult =
   detectSkinTone();
@@ -3103,11 +3425,24 @@ async function buildShareCard(){
 
     const top = lastRecommend[0];
 
+    // [2026-12-07 수정] hair.reason은 "Round Face는…"처럼 그 스타일에 원래
+    // 배정된 얼굴형(primaryFaceShape) 기준 문장이다. 여성 추천(Algorithm 1)은
+    // 다른 얼굴형에 배정된 스타일도 추천하므로, 예전처럼 reason을 그대로 넣으면
+    // 긴 얼굴형 결과에 "Round Face는…"이 찍혔다. 결과 카드가 이 문장을 숨기는
+    // 것과 같은 이유로, 배정 얼굴형이 실제 분석 결과와 같을 때만 reason을 쓰고
+    // 아니면 결과 카드와 같은 "적합한 이유" 문장(없으면 스타일 포인트)을 쓴다.
+    const shareReasonText =
+    top.primaryFaceShape === lastFaceShape && top.reason
+      ? top.reason
+      : top.reasons && top.reasons.length > 0
+      ? `이 스타일이 적합한 이유: ${top.reasons.join(", ")} 조건에 해당해요.`
+      : top.point || "";
+
     hairBox.innerHTML = `
       <img src="${top.image}" onerror="this.onerror=null;this.style.display='none';">
       <div>
         <h4>${top.name}</h4>
-        <p>${top.reason}</p>
+        <p>${shareReasonText}</p>
       </div>
     `;
 
@@ -3854,6 +4189,8 @@ function resetPage(){
   lastRecommend = [];
   lastSynthCandidates = [];
   aiSynthTarget = null;
+  lastFaceShape = null;
+  lastAiPreview = null;
 
   const preview = document.getElementById("preview");
   const video = document.getElementById("camera");

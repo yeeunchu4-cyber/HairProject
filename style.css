@@ -1340,6 +1340,14 @@ video,#preview{
   color:#fff;
 }
 
+/* 합성 결과 저장 버튼 — 결과 이미지 바로 아래, 폭 전체 */
+.ai-save-btn{
+  width:100%;
+  margin-top:12px;
+  background:#111827;
+  color:#fff;
+}
+
 .ai-consent-withdraw{
   margin-top:14px;
   padding:0;

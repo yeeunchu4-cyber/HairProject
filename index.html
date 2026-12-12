@@ -434,6 +434,11 @@
           Google Gemini AI 서비스로 전송</strong>됩니다.
         </p>
         <p>
+          더 자연스러운 결과를 위해 사진과 함께 <strong>선택한 헤어스타일 설명, 성별,
+          분석된 얼굴형에 맞춘 스타일 조정 방향</strong>도 함께 전송됩니다.
+          Gemini에는 이름·이메일 같은 계정 정보를 보내지 않아요.
+        </p>
+        <p>
           AI 서비스에서 이미지를 처리하여 합성 결과를 생성하며, 외부 AI 서비스의 데이터 처리 정책이 적용됩니다.
         </p>
         <p>
@@ -452,6 +457,8 @@
       <h3>AI 합성 미리보기</h3>
       <p id="aiPreviewStatus">준비 중...</p>
       <img id="aiPreviewImage" style="display:none;">
+      <!-- 합성 결과를 기기에 저장 (서버 전송 없음). 결과가 나왔을 때만 보인다 -->
+      <button type="button" id="aiSaveBtn" class="ai-save-btn" style="display:none;" onclick="saveAiPreviewImage()">📥 합성 이미지 저장</button>
       <button type="button" class="ai-consent-withdraw" onclick="withdrawAiConsent()">사진 전송 동의 철회</button>
     </div>
   </div>
